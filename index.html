@@ -272,6 +272,13 @@ main[aria-busy="true"] .board{transition:opacity .2s}
 .labbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 16px;background:var(--accent-soft);color:var(--ink);font-size:14px;border-bottom:1px solid var(--line)}
 .labbar.hidden{display:none}
 #labFrame,#rbFrame{flex:1;width:100%;border:0;background:var(--bg)}
+.phtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border:1px dashed currentColor;border-radius:6px;padding:1px 6px;margin-left:6px;color:var(--muted)}
+.phs .li{align-items:flex-start}
+.phs .phmk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.phs .phmk input{flex:1 1 200px;min-width:0}
+.phs [hidden],.phgen [hidden]{display:none!important}
+.phgen .li .small{display:block}
+.phscope{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 
 .labbody{position:relative;flex:1;display:flex;min-height:0}
 .drawer{position:absolute;top:0;right:0;bottom:0;width:min(380px,100%);background:var(--surface);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.12);overflow:auto;padding:16px;z-index:5}
@@ -965,7 +972,7 @@ async function syncTasks(A, B, pre) {
 /* decisions: planned items whose product needs a choice that hasn't been made */
 function decisionsIn(plans) {
   const t = todayISO();
-  return plans.filter(pl => { const p = prod(pl.product_id); return p && p.choice_label && !pl.choice && !pickedIds(pl).length && pl.status === "planned" && !pl.order_id && pl.date >= t && pl.qty > 0; })
+  return plans.filter(pl => { const p = prod(pl.product_id); return p && (p.is_placeholder || (p.choice_label && !pl.choice && !pickedIds(pl).length)) && pl.status === "planned" && !pl.order_id && pl.date >= t && pl.qty > 0; })
     .map(pl => { const p = prod(pl.product_id); return { pl, p, due: addDays(pl.date, -(p.decide_days || 0)) }; })
     .sort((a, b) => a.due.localeCompare(b.due) || a.pl.date.localeCompare(b.pl.date));
 }
@@ -980,7 +987,7 @@ function decisionGroups(plans) {
 }
 const dayRange = items => items.length === 1 ? fmtD(items[0].date) : `${fmtD(items[0].date).split(" ").slice(0, 2).join(" ")} – ${fmtD(items[items.length - 1].date)}`;
 function decisionCard(g, t) {
-  return `<button type="button" class="dcard ${g.due <= t ? "late" : ""}" data-act="decide" data-id="${g.items[0].id}"><b>${esc(g.p.name)}: ${esc(g.p.choice_label)}${g.p.choice_count > 1 ? ` (${g.p.choice_count})` : ""}?</b><span class="small">${g.items.length > 1 ? `${g.items.length} days: ` : "For "}${dayRange(g.items)}</span><span class="small">Decide by ${g.due <= t ? "<b>today</b>" : fmtD(g.due)}</span></button>`;
+  return `<button type="button" class="dcard ${g.due <= t ? "late" : ""}" data-act="decide" data-id="${g.items[0].id}"><b>${g.p.is_placeholder ? `${esc(g.p.name)}: what will it be?` : `${esc(g.p.name)}: ${esc(g.p.choice_label)}${g.p.choice_count > 1 ? ` (${g.p.choice_count})` : ""}?`}</b><span class="small">${g.items.length > 1 ? `${g.items.length} days: ` : "For "}${dayRange(g.items)}</span><span class="small">Decide by ${g.due <= t ? "<b>today</b>" : fmtD(g.due)}</span></button>`;
 }
 const lowStock = () => S.stock.filter(s => +s.in_stock < +s.min_stock);
 
@@ -1400,20 +1407,21 @@ function dayPlanSheet(date) {
   const avail = S.products.filter(p => p.active && p.kind !== "special");
   openSheet(`${head(`On sale · ${fmtD(date)}`, "Quantities and choices for this day. Steps are rebuilt when you save.")}
     <div class="list" id="dpRows">${own.map(pl => planRow(pl)).join("")}</div>
-    <div class="row" style="margin-top:8px"><select id="dpAdd" aria-label="Add product"><option value="">+ Add product…</option>${avail.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>
+    <div class="row" style="margin-top:8px"><select id="dpAdd" aria-label="Add product"><option value="">+ Add product…</option>${avail.filter(p => !p.is_placeholder).length ? `<optgroup label="Products">${avail.filter(p => !p.is_placeholder).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</optgroup>` : ""}${avail.some(p => p.is_placeholder) ? `<optgroup label="Placeholders (decide later)">${avail.filter(p => p.is_placeholder).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</optgroup>` : ""}</select></div>
     ${ord.length ? `<div class="sec"><h4>From orders</h4><div class="list">${ord.map(pl => { const o = order(pl.order_id); return `<div class="li"><span class="b spe">${esc(o?.code || "")}</span><span class="grow">${pl.qty}× ${esc(prod(pl.product_id)?.name || "")}${pl.choice ? `<br><span class="small muted">${esc(pl.choice)}</span>` : ""}</span></div>`; }).join("")}</div></div>` : ""}
     <div class="row sec"><button type="button" class="btn primary" data-act="dpsave" data-date="${date}">Save day</button><button type="button" class="btn" data-act="dpfill" data-date="${date}">Add missing from template</button></div>`,
     sh => { sh.querySelector("#dpAdd").addEventListener("change", e => { const p = prod(e.target.value); if (!p) return; sh.querySelector("#dpRows").insertAdjacentHTML("beforeend", planRow({ id: "new-" + uid(), product_id: p.id, qty: p.default_qty || 0, choice: "" })); e.target.value = ""; }); });
 }
 function planRow(pl) {
   const p = prod(pl.product_id);
-  return `<div class="li" data-plan="${pl.id}" data-product="${pl.product_id}"><div class="grow"><b>${esc(p?.name || "")}</b>${p?.choice_label ? `<div class="small muted">${esc(p.choice_label)}${p.choice_count > 1 ? ` (${p.choice_count})` : ""}</div>${choicePicker(p, pl, { compact: true })}` : ""}</div>
+  return `<div class="li" data-plan="${pl.id}" data-product="${pl.product_id}"><div class="grow"><b>${esc(p?.name || "")}</b>${p?.is_placeholder ? `<span class="phtag">Placeholder</span><div style="margin-top:4px">${String(pl.id).startsWith("new-") ? `<span class="small muted">Save the day, then decide what it will be.</span>` : `<button type="button" class="btn sm" data-act="decide" data-id="${pl.id}">Decide: replace with a product…</button>`}</div>` : p?.choice_label ? `<div class="small muted">${esc(p.choice_label)}${p.choice_count > 1 ? ` (${p.choice_count})` : ""}</div>${choicePicker(p, pl, { compact: true })}` : ""}</div>
     <input type="number" inputmode="numeric" min="0" data-f="qty" value="${pl.qty}" style="width:76px" aria-label="Quantity"><button type="button" class="btn sm ghost" data-act="dprm" aria-label="Remove">✕</button></div>`;
 }
 
 /* --- decision sheet --- */
 async function decisionSheet(planId, add) {
   const pl = S.plan.find(x => x.id === planId) || (await DB.sel("bk_plan", { eq: { id: planId } }))[0]; if (!pl) return;
+  if (prod(pl.product_id)?.is_placeholder) return placeholderSheet(pl, add);
   const p = prod(pl.product_id), k = slotKind(p.id);
   const hist = await DB.sel("bk_plan", { eq: { product_id: p.id }, order: [["date", false]], limit: 80 });
   const recent = [...new Set(hist.flatMap(x => pickedIds(x)))].slice(0, 8);
@@ -2064,7 +2072,7 @@ function showRecipes(on) {
 }
 function rbSync() { rbPost(RB.id ? { type: "rb:open", id: RB.id, x: RB.x || 1, from: RB.from || null } : { type: "rb:list" }); }
 function renderRbBar() {
-  $("#subnav").innerHTML = `<div class="labbar"><span class="small muted labtip">Products and the components they're made of: recipes, days & steps, portions. The calendar, orders and shopping are in the planner.</span><span class="spacer"></span><button type="button" class="btn sm" data-view="lab">Find ideas in the Taste Lab</button></div>`;
+  $("#subnav").innerHTML = `<div class="labbar"><span class="small muted labtip">Products and placeholders, the components they're made of, and your ideas. The calendar, orders and shopping are in the planner.</span><span class="spacer"></span><button type="button" class="btn sm" data-view="lab">Find ideas in the Taste Lab</button></div>`;
 }
 /* a draft from the Lab: choose where it goes (kind) before it lands in Recipes */
 function draftSheet(d) {
@@ -2093,7 +2101,8 @@ window.addEventListener("message", e => {
   if (d.type === "rb:route") { RB.id = d.id || null; const h = "#recipes" + (d.id ? "/" + d.id : ""); if (S.view === "recipes" && location.hash !== h) { try { history.pushState(null, "", h); } catch {} } return; }
   if (d.type === "rb:changed") { RB_SYNC = guard(() => afterRecipes(d.sync)); return; }
   if (d.type === "rb:idea") { guard(async () => { if (d.id && !rec(d.id)) await loadStatic(); await ideaSheet(String(d.text || "").slice(0, 300), "From Recipes", d.id && rec(d.id) ? d.id : null); }); return; }
-  if (d.type === "rb:goto") { guard(async () => { await RB_SYNC; if (d.date) S.week = mondayOf(d.date); if (d.tab) { S.stab = d.tab; store.set("bk.stab", d.tab); } go(d.view || "week"); }); return; }
+  if (d.type === "rb:goto") { guard(async () => { await RB_SYNC; if (d.date) S.week = mondayOf(d.date); if (d.tab) { S.stab = d.tab; store.set("bk.stab", d.tab); } await go(d.view || "week"); if (d.decide) await decisionSheet(d.decide); }); return; }
+  if (d.type === "rb:phreplace") { guard(() => phAfterRecipes(d.ph, d.id)); return; }
   if (d.type === "bk:recipe" && d.draft) { draftSheet(d.draft); }
 });
 
@@ -2415,6 +2424,122 @@ Object.assign(ACT, {
   iddecide: async el => { const rid = el.dataset.rid, v = rid ? null : $("#idText").value.trim(); closeSheet(true); await decisionSheet(el.dataset.id, rid ? { id: rid } : v); },
   iduse: async el => { const r = rec(el.dataset.id); if (r) await ideaSheet(r.name, "Idea", r.id); }
 });
+
+/* ================= PLACEHOLDERS =================
+   A placeholder holds a spot on the calendar (its dough or base can be set, the rest is open). Deciding swaps it for a real
+   product on this day or on every upcoming day: pick an existing product, or turn an idea into a new product. */
+let PH = null;
+const phIdeas = p => {
+  const x = slotOf(p.id), slot = x ? rec(x.recipe_id) : null, kind = slot?.kind || null, slots = new Set(S.parts.filter(y => y.choice).map(y => y.recipe_id)), RANK = { idea: 0, testing: 1, keeper: 2 };
+  return S.recipes.filter(r => !slots.has(r.id) && (r.for_product === p.id || (kind && (KINDPOOL.has(kind) ? r.kind === kind : r.parent_id === slot.id))))
+    .sort((a, b) => (b.for_product === p.id) - (a.for_product === p.id) || (RANK[a.status || "idea"] - RANK[b.status || "idea"]) || a.name.localeCompare(b.name));
+};
+const phNoun = p => (p.category || "").toLowerCase().replace(/ies$/, "y").replace(/s$/, "");
+const phName = (p, idea) => { const n = phNoun(p), t = String(idea || "").trim(); const v = n && n !== "special" && n !== "other" && !t.toLowerCase().includes(n) ? `${t} ${n}` : t; return v.charAt(0).toUpperCase() + v.slice(1); };
+async function placeholderSheet(pl, add) {
+  const p = prod(pl.product_id); if (!p) return;
+  const up = (await DB.sel("bk_plan", { eq: { product_id: p.id }, gte: { date: todayISO() }, order: [["date"]] })).filter(x => !x.order_id && x.status !== "cancelled" && x.qty > 0);
+  PH = { pl, p, up, gen: [] };
+  const others = up.filter(x => x.id !== pl.id), ideas = phIdeas(p);
+  const addId = add && typeof add === "object" ? add.id : null, addText = add && typeof add === "string" ? add.trim() : "";
+  const prods = S.products.filter(x => !x.is_placeholder && x.active && x.kind !== "special"), same = prods.filter(x => x.category && x.category === p.category), rest = prods.filter(x => !same.includes(x));
+  const preset = partsOf(p.id).filter(x => !x.choice).map(x => rec(x.recipe_id)?.name).filter(Boolean);
+  const ideaRow = (r, hl, k) => `<div class="li ${hl ? "fresh" : ""}"${k >= 6 && !hl ? " hidden data-more" : ""}><span class="grow"><b>${esc(r.name)}</b> <span class="b">${esc(r.status === "idea" ? "Idea" : r.status === "keeper" ? "Keeper" : "Testing")}</span>${r.for_product === p.id ? ` <span class="b acc">For this</span>` : ""}${r.notes ? `<span class="small muted" style="display:block">${esc(r.notes.slice(0, 120))}${r.notes.length > 120 ? "…" : ""}</span>` : ""}
+      <span class="phmk" ${hl ? "" : "hidden"}><input type="text" value="${esc(phName(p, r.name))}" aria-label="New product name" data-phname="${r.id}"><button type="button" class="btn sm primary" data-act="phidea" data-rid="${r.id}">Make it a product</button></span></span>${hl ? "" : `<button type="button" class="btn sm" data-act="phuse">Use</button>`}</div>`;
+  openSheet(`${head(`${esc(p.name)} · ${fmtD(pl.date)}`, `Placeholder${preset.length ? ` with ${esc(preset.join(" + "))}` : ""} · ${pl.qty} ${esc(p.unit_label || "pcs")} · decide by ${fmtD(addDays(pl.date, -(p.decide_days || 0)))}`)}
+    <div class="phs">
+    ${others.length ? `<div class="phscope" role="radiogroup" aria-label="Which days"><b class="small">Replace it on</b>
+      <label class="f inline"><input type="radio" name="phScope" value="one" checked> Only ${fmtD(pl.date)}</label>
+      <label class="f inline"><input type="radio" name="phScope" value="all"> All ${up.length} upcoming days with ${esc(p.name)} <span class="small muted">(${esc(up.slice(0, 6).map(x => fmtD(x.date).split(" ").slice(0, 2).join(" ")).join(", "))}${up.length > 6 ? "…" : ""})</span></label></div>` : ""}
+    <section class="sec"><h4>Replace with a product you have</h4>
+      <div class="row"><select id="phProd" aria-label="Product" style="flex:1 1 220px;min-width:0"><option value="">Choose a product…</option>${same.length ? `<optgroup label="${esc(p.category)}">${same.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</optgroup>` : ""}${rest.length ? `<optgroup label="${same.length ? "Other products" : "Products"}">${rest.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</optgroup>` : ""}</select><button type="button" class="btn primary" data-act="phswap">Replace</button></div>
+      <p class="small muted">Made a new recipe for it? <button type="button" class="linkbtn" data-act="phnewprod">Create the product in Recipes</button>, then come back and pick it here.</p></section>
+    <section class="sec"><h4>Or make one of your ideas <span class="muted">${ideas.length + (addText ? 1 : 0)}</span></h4>
+      <p class="small muted">Makes a finished product from this placeholder (same ${preset.length ? "dough, " : ""}price and section) with the idea as its ${esc((p.choice_label || "flavour").toLowerCase())}, and puts it on the calendar.</p>
+      <div class="list">${addText ? `<div class="li fresh"><span class="grow"><b>${esc(addText)}</b> <span class="b">New</span><span class="phmk"><input type="text" value="${esc(phName(p, addText))}" aria-label="New product name" data-phname="__new"><button type="button" class="btn sm primary" data-act="phidea" data-rid="__new" data-text="${esc(addText)}">Make it a product</button></span></span></div>` : ""}
+        ${ideas.sort((a, b) => (b.id === addId) - (a.id === addId)).map((r, k) => ideaRow(r, r.id === addId, k)).join("") || (addText ? "" : `<p class="small muted">No saved ideas for it yet. Try the suggestions below.</p>`)}</div>
+      ${ideas.length > 6 ? `<button type="button" class="btn sm ghost" data-act="phall">Show all ${ideas.length}</button>` : ""}</section>
+    <section class="sec phgen"><h4>Suggestions from the Taste Lab</h4><div class="list" id="phGen"><p class="small muted">Thinking of a few…</p></div>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="phmore">More suggestions</button><button type="button" class="btn sm" data-act="labpick" data-id="${pl.id}">Open the Taste Lab →</button></div></section>
+    </div>`);
+  phSuggest();
+}
+/* suggestions come from the Taste Lab's "flavours for something I make" generator, run in a hidden copy of the Lab */
+let GEN_FR = null, GEN_REQ = 0; const GEN_WAIT = new Map();
+function labGen(target) {
+  return new Promise(res => {
+    const id = ++GEN_REQ; GEN_WAIT.set(id, res); setTimeout(() => { if (GEN_WAIT.has(id)) { GEN_WAIT.delete(id); res(null); } }, 15000);
+    const send = () => GEN_FR.contentWindow.postMessage({ type: "bk:gen", id, target }, location.origin);
+    if (!GEN_FR) { GEN_FR = document.createElement("iframe"); GEN_FR.src = "lab.html"; GEN_FR.title = "Taste Lab (suggestions)"; GEN_FR.setAttribute("aria-hidden", "true"); GEN_FR.tabIndex = -1; GEN_FR.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0;left:-9999px"; GEN_FR.addEventListener("load", () => { GEN_FR.ready = true; send(); }, { once: true }); document.body.appendChild(GEN_FR); }
+    else if (GEN_FR.ready) send(); else GEN_FR.addEventListener("load", send, { once: true });
+  });
+}
+window.addEventListener("message", e => { if (e.origin !== location.origin || !e.data || e.data.type !== "bk:genres") return; const f = GEN_WAIT.get(e.data.id); if (f) { GEN_WAIT.delete(e.data.id); f(e.data); } });
+async function phSuggest() {
+  const box = $("#phGen"); if (!box || !PH) return; const p = PH.p;
+  const res = await labGen(`${p.name} ${p.category || ""} ${p.choice_label || ""}`);
+  if (!$("#phGen") || PH?.p !== p) return;
+  if (!res || !res.ideas?.length) { $("#phGen").innerHTML = `<p class="small muted">No suggestions right now. Open the Taste Lab to browse.</p>`; return; }
+  PH.gen = res.ideas; PH.genKind = res.kind;
+  $("#phGen").innerHTML = `<p class="small muted" style="margin:0 0 4px">For ${esc(res.target.toLowerCase())}, from the pairing map.</p>` + res.ideas.map((x, i) => `<div class="li"><span class="grow"><b>${esc(x.title)}</b><span class="small muted">${esc(x.slots.map(z => `${z.lbl}: ${z.label}`).join(" · "))}</span><span class="small muted">${esc(x.why)}</span>
+    <span class="phmk" hidden><input type="text" value="${esc(phName(p, x.title))}" aria-label="New product name" data-phgname="${i}"><button type="button" class="btn sm primary" data-act="phgmake" data-i="${i}">Make it a product</button></span></span><span class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn sm" data-act="phgsave" data-i="${i}">Save idea</button><button type="button" class="btn sm" data-act="phuse">Use</button></span></div>`).join("");
+}
+const phScopeIds = () => !PH ? [] : $("input[name=phScope]:checked")?.value === "all" ? PH.up.map(x => x.id) : [PH.pl.id];
+/* swap the placeholder for a product on the chosen days and rebuild their steps */
+async function phReplace(ids, np, msg) {
+  if (!ids.length || !np) return;
+  for (const id of ids) await DB.upd("bk_plan", id, { product_id: np.id, choice: null, choice_ids: [] });
+  const dates = (PH?.up || []).filter(x => ids.includes(x.id)).map(x => x.date).concat(PH?.pl && ids.includes(PH.pl.id) ? [PH.pl.date] : []).sort();
+  await loadStatic(); rbPost({ type: "rb:reload" });
+  if (dates.length) await syncTasks(addDays(dates[0], -14), dates[dates.length - 1]);
+  closeSheet(); PH = null; toast(msg || `Replaced with ${np.name} on ${ids.length} day${ids.length > 1 ? "s" : ""}.`); await refresh();
+}
+/* a finished product from the placeholder: its parts with the idea in the open part */
+async function productFromPh(p, r, name) {
+  if (!name) throw new Error("Give the new product a name.");
+  if (S.products.some(x => x.name.trim().toLowerCase() === name.trim().toLowerCase())) throw new Error(`There's already a product called ${name}. Pick it from the list above, or change the name.`);
+  const row = { name: name.trim(), kind: p.kind === "special" ? "regular" : p.kind, category: p.category || null, price: p.price, unit_label: p.unit_label || "pcs", default_qty: p.default_qty || 0, decide_days: p.decide_days || 0, choice_label: null, active: true, is_placeholder: false, orderable: false, position: Math.max(0, ...S.products.map(x => x.position || 0)) + 1 };
+  const np = (await DB.ins("bk_products", row))[0];
+  const parts = partsOf(p.id).map((x, i) => ({ product_id: np.id, recipe_id: x.choice ? r.id : x.recipe_id, ready_offset: x.ready_offset || 0, qty_per_unit: x.qty_per_unit, unit: x.unit || "g", choice: false, position: i }));
+  if (!parts.some(x => x.recipe_id === r.id)) parts.push({ product_id: np.id, recipe_id: r.id, ready_offset: 0, qty_per_unit: null, unit: "g", choice: false, position: parts.length });
+  await DB.ins("bk_product_parts", parts);
+  if ((r.status || "idea") === "idea") await DB.upd("bk_recipes", r.id, { status: "testing", updated_at: new Date().toISOString() });
+  return np;
+}
+async function phSaveGen(i) {
+  const x = PH?.gen?.[i]; if (!x) return null; const p = PH.p, kind = (slotOf(p.id) && rec(slotOf(p.id).recipe_id)?.kind) || PH.genKind || "filling";
+  const ex = recByName(x.title); if (ex) return ex;
+  const r = (await DB.ins("bk_recipes", { name: x.title, kind, status: "idea", origin: `Taste Lab suggestion for ${p.name}`, notes: `${x.slots.map(z => `${z.lbl}: ${z.label}`).join("; ")}\n${x.why}`, for_product: p.id, tags: ["taste lab"], position: S.recipes.length + 1 }))[0];
+  const ings = x.slots.map((z, k) => ({ recipe_id: r.id, name: z.label.charAt(0).toUpperCase() + z.label.slice(1), qty: null, unit: "g", grp: z.lbl, position: k }));
+  if (ings.length) await DB.ins("bk_recipe_ingredients", ings);
+  await loadStatic(); return rec(r.id) || r;
+}
+Object.assign(ACT, {
+  phswap: async () => { const np = prod($("#phProd").value); if (!np) { toast("Choose a product first.", true); return; } await phReplace(phScopeIds(), np); },
+  phidea: async el => {
+    const rid = el.dataset.rid, name = ($(`[data-phname="${rid}"]`)?.value || "").trim(), ids = phScopeIds(), p = PH.p;
+    let r = rid === "__new" ? recByName(el.dataset.text) : rec(rid);
+    if (!r && rid === "__new") { r = (await DB.ins("bk_recipes", { name: el.dataset.text.slice(0, 160), kind: (slotOf(p.id) && rec(slotOf(p.id).recipe_id)?.kind) || "filling", status: "idea", origin: `Idea for ${p.name}`, for_product: p.id, position: S.recipes.length + 1 }))[0]; await loadStatic(); }
+    if (!r) return; const np = await productFromPh(p, r, name); await phReplace(ids, np, `${np.name} saved to Recipes and put on ${ids.length} day${ids.length > 1 ? "s" : ""}.`);
+  },
+  phgsave: async el => { const r = await phSaveGen(+el.dataset.i); if (!r) return; rbPost({ type: "rb:reload" }); el.textContent = "Saved ✓"; el.disabled = true; toast(`Saved “${r.name}” to Ideas.`); },
+  phgmake: async el => { const i = +el.dataset.i, name = ($(`[data-phgname="${i}"]`)?.value || "").trim(), ids = phScopeIds(), r = await phSaveGen(i); if (!r) return; const np = await productFromPh(PH.p, r, name); await phReplace(ids, np, `${np.name} saved to Recipes and put on ${ids.length} day${ids.length > 1 ? "s" : ""}.`); },
+  phuse: el => { const li = el.closest(".li"); $$("#scrim .phmk").forEach(m => { if (!li.contains(m)) m.hidden = true; }); const m = $(".phmk", li); m.hidden = false; el.hidden = true; $("input", m)?.select(); $$("#scrim [data-act=phuse]").forEach(b => { if (!li.contains(b)) b.hidden = false; }); },
+  phall: el => { $$("#scrim [data-more]").forEach(x => x.hidden = false); el.remove(); },
+  phmore: () => { if (!$("#phGen")) return; $("#phGen").innerHTML = `<p class="small muted">Thinking of a few…</p>`; phSuggest(); },
+  phnewprod: () => { const p = PH?.p; closeSheet(true); if (p) { RB.id = "p/" + p.id; RB.x = 1; RB.from = null; go("recipes/p/" + p.id); } }
+});
+/* after a product is made from a placeholder in Recipes: swap it in on the calendar */
+async function phAfterRecipes(phId, newId) {
+  await RB_SYNC; const p = prod(phId), np = prod(newId); if (!p || !np) return;
+  const up = (await DB.sel("bk_plan", { eq: { product_id: p.id }, gte: { date: todayISO() }, order: [["date"]] })).filter(x => !x.order_id && x.status !== "cancelled" && x.qty > 0); if (!up.length) return;
+  PH = { pl: up[0], p, up, gen: [] };
+  openSheet(`${head(`Put ${esc(np.name)} on the calendar?`, `${esc(p.name)} is planned on ${up.length} upcoming day${up.length > 1 ? "s" : ""}`)}
+    <div class="phscope" role="radiogroup" aria-label="Which days"><label class="f inline"><input type="radio" name="phScope" value="one" checked> Only ${fmtD(up[0].date)}</label>${up.length > 1 ? `<label class="f inline"><input type="radio" name="phScope" value="all"> All ${up.length} days (${esc(up.slice(0, 6).map(x => fmtD(x.date).split(" ").slice(0, 2).join(" ")).join(", "))}${up.length > 6 ? "…" : ""})</label>` : ""}</div>
+    <div class="row sec"><button type="button" class="btn primary" data-act="phswapto" data-id="${np.id}">Replace ${esc(p.name)}</button><button type="button" class="btn ghost" data-act="close">Not now</button></div>`);
+}
+ACT.phswapto = async el => { await phReplace(phScopeIds(), prod(el.dataset.id)); };
+
 
 </script>
 </body>

@@ -4396,6 +4396,21 @@ S.f = defaultF(S.tab); setTabs(); chips(); render();
   window.addEventListener("message", e => {
     if (e.origin !== location.origin || !e.data) return;
     if (e.data.type === "bk:pick") document.documentElement.dataset.bkpick = e.data.on ? "1" : "";
+    /* the planner asks for flavour ideas for a placeholder ("Bun – sweet Buns Filling"): pick the closest item, run the flavour generator */
+    if (e.data.type === "bk:gen") {
+      try {
+        const t = String(e.data.target || "").toLowerCase(), sav = /savou?ry|cheese|meat/.test(t), stem = w => w.replace(/(ies|es|s)$/, "");
+        let best = null, bs = -1;
+        for (const [f, i] of FTARGETS()) {
+          const words = f.n.toLowerCase().split(/[^a-zà-ž]+/).filter(w => w.length > 2), fs = /savou?ry/i.test(f.n) || f.side === "savoury";
+          const sc = words.filter(w => t.includes(stem(w))).length * 3 + (sav === fs ? 1 : 0) - (sav && f.side === "sweet" ? 2 : 0);
+          if (sc > bs) { bs = sc; best = [f, i]; }
+        }
+        if (bs < 3) best = FTARGETS().find(([f]) => f.n === (sav ? "Savoury stuffed bun" : "Sweet bun")) || best;
+        const prev = CON.ffi; CON.ffi = best[1]; const list = flavourSet(); CON.ffi = prev;
+        e.source.postMessage({ type: "bk:genres", id: e.data.id, target: best[0].n, kind: fKind(best[0]), ideas: list.map(x => ({ title: x.title, why: x.why, slots: x.slots.map(z => ({ lbl: z.lbl, label: z.label })) })) }, location.origin);
+      } catch (err) { e.source.postMessage({ type: "bk:genres", id: e.data.id, ideas: [], error: String(err) }, location.origin); }
+    }
   });
 })();
 

@@ -456,6 +456,30 @@ body.rbpage{background:var(--bg)}
 .toastbtn{margin-left:10px;border:0;background:transparent;color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:2px}
 @media (max-width:640px){.trow{flex-wrap:wrap}.tdate{min-width:0;width:100%}}
 /* ===== Recipes: products & components ===== */
+.pcard.ph{border-style:dashed;border-width:2px;background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.pcard.ph .phq{font-weight:700;color:var(--rb,var(--accent))}
+.secbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.secbar h4{margin-right:auto}
+.secbar .btn.sm{padding:2px 8px}
+.arr{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.arr .row{gap:6px;align-items:center}
+.arr select{max-width:100%;font-size:14px}
+.ifilters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ifilters button{border:1px solid var(--line);background:var(--surface);border-radius:20px;padding:5px 12px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;color:var(--ink)}
+.ifilters button[aria-pressed="true"]{background:var(--ink);color:var(--bg,#fff);border-color:var(--ink)}
+.ifilters .tagf{font-weight:400}
+.iquick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin:6px 0 14px}
+.iquick textarea{min-height:44px}
+.iquick .row{grid-column:1/-1;gap:8px;flex-wrap:wrap}
+.iquick input,.iquick textarea,.iquick select{font:inherit;min-width:0}
+.iquick .row{display:flex;align-items:center}
+.iquick .row input{flex:1 1 220px;width:auto}
+.iquick .row select,.iquick .row button{flex:0 1 auto;width:auto}
+.icard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px;font:inherit;color:inherit;cursor:pointer}
+.icard p{margin:0;color:var(--muted);font-size:14px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.tagl{display:flex;flex-wrap:wrap;gap:4px}
+.tagl span{font-size:12px;background:var(--soft,rgba(0,0,0,.06));border-radius:20px;padding:2px 8px;color:var(--muted)}
+.phidea{display:flex;flex-direction:column;gap:6px}
 .rtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 10px}
 .rtabs button{border:0;background:none;font:inherit;font-family:var(--f-head,inherit);font-size:18px;font-weight:700;color:var(--muted);padding:8px 14px 10px;border-bottom:3px solid transparent;margin-bottom:-1px}
 .rtabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--rb)}
@@ -829,11 +853,21 @@ function kosAmount(l, k) {
    ingredient_id points at Kitchen OS ingredients by id; Kitchen OS itself is only read. */
 const EMBED = window.parent !== window;
 if (!EMBED) { const m = /^#r\/(.+)$/.exec(location.hash); location.replace("index.html#recipes" + (m ? "/" + m[1] : "")); }
-const S = { recipes: [], ings: [], steps: [], trials: [], products: [], parts: [], tmpl: [], kIngr: [], costing: {} };
+const S = { recipes: [], ings: [], steps: [], trials: [], products: [], parts: [], tmpl: [], kIngr: [], costing: {}, sections: [], upcoming: [] };
 /* costing rates (Setup → Settings → Costing in the planner) */
 const COSTDEF = { hourly: 12, vat: 21, other: 10, margin: 65, ovenKw: 3, kwh: 0.2 };
 const CR = () => ({ ...COSTDEF, ...(S.costing || {}) });
-const V = { tab: store.get("bk.rtab", "products"), id: null, pid: null, x: 1, n: null, status: "all", q: "", from: null };
+const V = { tab: store.get("bk.rtab", "products"), id: null, pid: null, x: 1, n: null, status: "all", q: "", from: null, arrange: false, ifilter: "all", itag: null };
+/* ideas: recipes with status "idea"; the filters group their kinds */
+const IFILTERS = [["all", "All", null], ["item", "Bakery items", ["bake"]], ["flavour", "Fillings & toppings", ["filling", "topping", "glaze"]], ["dough", "Doughs & bases", ["dough"]], ["note", "Ingredients & techniques", ["other"]]];
+const IKINDS = [["filling", "Filling or cream"], ["topping", "Topping"], ["glaze", "Glaze or finish"], ["bake", "Bakery item"], ["dough", "Dough or base"], ["other", "Ingredient or technique note"]];
+const isIdea = r => (r.status || "idea") === "idea";
+const tagsOf = r => Array.isArray(r.tags) ? r.tags : [];
+const isPh = p => !!(p && p.is_placeholder);
+const NOSEC = "Other";
+/* sections: your order (Setup is in the Products tab), then any section a product names that isn't in the list yet */
+const sectionList = () => { const own = (S.sections || []).filter(Boolean); const extra = [...new Set(S.products.filter(p => !isPh(p) && p.category && !own.includes(p.category)).map(p => p.category))]; return [...own, ...extra]; };
+const secOf = p => p.category || NOSEC;
 const RKINDS = [["dough", "Doughs"], ["bake", "Bakes"], ["filling", "Fillings & creams"], ["topping", "Toppings"], ["glaze", "Glazes & finishes"], ["other", "Other"]];
 const RKIND1 = { dough: "Dough", bake: "Bake", filling: "Filling", topping: "Topping", glaze: "Glaze", other: "Other" };
 const STATUS = { idea: ["Idea", "st-idea", "A draft to try"], testing: ["Testing", "st-test", "Being tried out"], keeper: ["Keeper", "st-keep", "Worked really well"] };
@@ -853,7 +887,7 @@ const prodColor = p => { for (const x of partsOf(p.id)) { const c = rec(x.recipe
 const RBX = { rec, ings: ingsOf, kos: id => kos(id), byName: n => { const t = String(n || "").trim().toLowerCase(); return S.recipes.find(r => r.name.trim().toLowerCase() === t) || null; } };
 const kos = id => S.kIngr.find(k => k.id === id);
 const post = (type, data = {}) => { if (EMBED) window.parent.postMessage({ type, ...data }, location.origin); };
-const routeKey = () => V.pid ? "p/" + V.pid : V.id ? V.id : V.tab === "components" ? "components" : null;
+const routeKey = () => V.pid ? "p/" + V.pid : V.id ? V.id : V.tab === "components" || V.tab === "ideas" ? V.tab : null;
 const cvar = c => c ? ` style="--rc:${esc(c)}"` : "";
 const mh = (name, q, u, k) => { const h = metricHint(name, q, u, k); return h ? `<span class="mh">${esc(h)}</span>` : ""; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -862,10 +896,11 @@ const readyLbl = o => !o ? "ready on the sale day" : `ready ${-o} day${o < -1 ? 
 
 async function load() {
   const safe = p => p.catch(() => []);
-  const [recipes, ings, steps, trials, products, parts, tmpl, settings] = await Promise.all([
+  const [recipes, ings, steps, trials, products, parts, tmpl, settings, secs, upcoming] = await Promise.all([
     DB.sel("bk_recipes", { order: [["position"], ["name"]] }), DB.sel("bk_recipe_ingredients", { order: [["position"]] }), DB.sel("bk_recipe_steps"),
-    safe(DB.sel("bk_recipe_trials", { order: [["date"]] })), DB.sel("bk_products", { order: [["position"], ["name"]] }), DB.sel("bk_product_parts"), safe(DB.sel("bk_template_items")), safe(DB.sel("bk_settings", { eq: { key: "costing" } }))]);
-  Object.assign(S, { recipes, ings, steps, trials, products, parts, tmpl, costing: (settings[0] || {}).value || {} });
+    safe(DB.sel("bk_recipe_trials", { order: [["date"]] })), DB.sel("bk_products", { order: [["position"], ["name"]] }), DB.sel("bk_product_parts"), safe(DB.sel("bk_template_items")), safe(DB.sel("bk_settings", { eq: { key: "costing" } })), safe(DB.sel("bk_settings", { eq: { key: "sections" } })),
+    safe(DB.sel("bk_plan", { gte: { date: todayISO() }, order: [["date"]] }))]);
+  Object.assign(S, { recipes, ings, steps, trials, products, parts, tmpl, costing: (settings[0] || {}).value || {}, sections: Array.isArray((secs[0] || {}).value) ? secs[0].value : [], upcoming: upcoming.filter(x => !x.order_id && x.status !== "cancelled" && x.qty > 0) });
 }
 async function kitchen() { if (S.kIngr.length) return; try { S.kIngr = await DB.sel("ingredients", { cols: KCOLS, order: [["name"]] }); } catch { S.kIngr = []; } }
 /* structure changed (products, parts, steps): the planner rebuilds its generated steps */
@@ -878,24 +913,26 @@ function render() {
   else { V.id = null; V.pid = null; renderList(); }
   post("rb:route", { id: routeKey() });
 }
-function open(id, x, from) { V.pid = null; V.id = id; V.x = x || 1; V.from = from || null; V.tab = "components"; render(); window.scrollTo({ top: 0 }); }
+function open(id, x, from) { V.pid = null; V.id = id; V.x = x || 1; V.from = from || null; const r0 = rec(id); V.tab = r0 && isIdea(r0) ? "ideas" : "components"; render(); window.scrollTo({ top: 0 }); }
 function openP(id, n) { V.id = null; V.pid = id; V.n = n || null; V.from = null; V.tab = "products"; render(); window.scrollTo({ top: 0 }); }
 function openKey(key, x, from) {
-  if (!key || key === "products" || key === "components") { V.id = V.pid = null; V.from = null; if (key) V.tab = key; render(); return; }
+  if (!key || key === "products" || key === "components" || key === "ideas") { V.id = V.pid = null; V.from = null; if (key) V.tab = key; render(); return; }
   if (key.startsWith("p/")) openP(key.slice(2)); else open(key, x, from);
 }
 
 /* ---------- lists ---------- */
 function tabs() {
-  return `<div class="rtabs" role="tablist" aria-label="Recipes">${[["products", "Products", S.products.length], ["components", "Components", S.recipes.length]].map(([k, l, n]) =>
+  return `<div class="rtabs" role="tablist" aria-label="Recipes">${[["products", "Products", S.products.length], ["components", "Components", S.recipes.filter(r => !isIdea(r)).length], ["ideas", "Ideas", S.recipes.filter(isIdea).length]].map(([k, l, n]) =>
     `<button type="button" role="tab" data-act="rtab" data-t="${k}" aria-selected="${V.tab === k}">${l} <span class="muted">${n}</span></button>`).join("")}</div>`;
 }
 function renderList() {
   if (V.tab === "products") return renderProducts();
-  const cnt = k => k === "all" ? S.recipes.length : S.recipes.filter(r => (r.status || "idea") === k).length;
-  $("#main").innerHTML = `${tabs()}<p class="small muted rintro">Doughs, fillings, creams, toppings and bakes: ingredients, method, oven and the days & steps the calendar uses. Products are built from these.</p>
+  if (V.tab === "ideas") return renderIdeas();
+  if (V.status === "idea") V.status = "all";
+  const comps = S.recipes.filter(r => !isIdea(r)), cnt = k => k === "all" ? comps.length : comps.filter(r => r.status === k).length;
+  $("#main").innerHTML = `${tabs()}<p class="small muted rintro">Doughs, fillings, creams, toppings and bakes you're testing or keep making: ingredients, method, oven and the days & steps the calendar uses. Products are built from these. Ideas live in their own tab.</p>
     <div class="rbtools">
-      <div class="seg" role="group" aria-label="Filter by status">${[["all", "All"], ["idea", "Ideas"], ["testing", "Testing"], ["keeper", "Keepers"]].map(([k, l]) => `<button type="button" data-act="vstatus" data-k="${k}" aria-pressed="${V.status === k}">${l} <span class="muted">${cnt(k)}</span></button>`).join("")}</div>
+      <div class="seg" role="group" aria-label="Filter by status">${[["all", "All"], ["testing", "Testing"], ["keeper", "Keepers"]].map(([k, l]) => `<button type="button" data-act="vstatus" data-k="${k}" aria-pressed="${V.status === k}">${l} <span class="muted">${cnt(k)}</span></button>`).join("")}</div>
       <input type="search" id="rSearch" class="rsearch" placeholder="Search components or ingredients" value="${esc(V.q)}" aria-label="Search components">
       <span class="spacer"></span><button type="button" class="btn primary" data-act="bnew">+ New component</button></div>
     <div id="rList"></div>`;
@@ -903,14 +940,14 @@ function renderList() {
 }
 function renderCards() {
   const q = V.q.trim().toLowerCase();
-  const hit = r => (V.status === "all" || (r.status || "idea") === V.status) && (!q || r.name.toLowerCase().includes(q) || ingsOf(r.id).some(i => i.name.toLowerCase().includes(q)) || (r.notes || "").toLowerCase().includes(q));
+  const hit = r => !isIdea(r) && (V.status === "all" || (r.status || "idea") === V.status) && (!q || r.name.toLowerCase().includes(q) || ingsOf(r.id).some(i => i.name.toLowerCase().includes(q)) || (r.notes || "").toLowerCase().includes(q));
   const html = RKINDS.map(([k, l]) => {
     const list = S.recipes.filter(r => r.kind === k && hit(r)).sort((a, b) => ({ keeper: 0, testing: 1, idea: 2 })[a.status || "idea"] - ({ keeper: 0, testing: 1, idea: 2 })[b.status || "idea"] || a.name.localeCompare(b.name));
     if (!list.length && (q || V.status !== "all" || k !== "dough")) return "";
     return `<section class="sec"><h4>${l} <span class="muted">${list.length}</span></h4><div class="cards">${list.map(card).join("")}
       ${q ? "" : `<button type="button" class="pcard addcard" data-act="bnew" data-k="${k}">+ Add ${RKIND1[k].toLowerCase()}</button>`}</div></section>`;
   }).join("");
-  $("#rList").innerHTML = html || `<p class="muted">Nothing here yet.${V.status === "idea" ? " Send ideas from the Taste Lab with “Add to Recipes”." : ""}</p>`;
+  $("#rList").innerHTML = html || `<p class="muted">Nothing here yet.</p>`;
 }
 function card(r) {
   const ings = ingsOf(r.id), y = recYield(r), tr = trialsOf(r.id), done = tr.filter(t => t.status === "done"), planned = tr.find(t => t.status === "planned"), st = STATUS[r.status || "idea"], par = r.parent_id && rec(r.parent_id);
@@ -928,23 +965,67 @@ const weekLine = pid => {
   return same ? `${days} · ${t[0].qty}` : t.map(x => `${DOW[x.weekday - 1]} ${x.qty}`).join(" · ");
 };
 function renderProducts() {
-  const q = V.q.trim().toLowerCase();
+  const q = V.q.trim().toLowerCase(), A = V.arrange && !q;
   const hit = p => !q || p.name.toLowerCase().includes(q) || (p.category || "").toLowerCase().includes(q) || partsOf(p.id).some(x => (rec(x.recipe_id)?.name || "").toLowerCase().includes(q));
-  $("#main").innerHTML = `${tabs()}<p class="small muted rintro">What you sell: components with amounts per piece, when each must be ready, the timeline, price, ordering and stock. Add a product to a day here, or set its usual week in the planner's week template.</p>
-    <div class="rbtools"><input type="search" id="pSearch" class="rsearch" placeholder="Search products" value="${esc(V.q)}" aria-label="Search products"><span class="spacer"></span><button type="button" class="btn primary" data-act="pnew">+ New product</button></div>
-    ${["regular", "seasonal", "special"].map(k => {
-      const list = S.products.filter(p => p.kind === k && hit(p));
-      if (!list.length && q) return "";
-      return `<section class="sec"><h4>${KIND[k][0]}s <span class="muted">${list.length}</span></h4><div class="cards">${list.map(pcard).join("")}
-        ${q ? "" : `<button type="button" class="pcard addcard" data-act="pnew" data-k="${k}">+ Add ${KIND[k][0].toLowerCase()}</button>`}</div></section>`;
-    }).join("")}`;
+  const byPos = (a, b) => (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name);
+  const phs = S.products.filter(p => isPh(p) && hit(p)).sort(byPos), secs = sectionList();
+  const inSec = name => S.products.filter(p => !isPh(p) && hit(p) && secOf(p) === name).sort(byPos);
+  const others = inSec(NOSEC);
+  const secHtml = (name, i, n) => { const list = inSec(name); if (!list.length && q) return "";
+    return `<section class="sec"><div class="secbar"><h4>${esc(name)} <span class="muted">${list.length}</span></h4>${A ? `<button type="button" class="btn sm ghost" data-act="secup" data-s="${esc(name)}" ${i === 0 ? "disabled" : ""} aria-label="Move section up">↑</button><button type="button" class="btn sm ghost" data-act="secdown" data-s="${esc(name)}" ${i === n - 1 ? "disabled" : ""} aria-label="Move section down">↓</button><button type="button" class="btn sm ghost" data-act="secren" data-s="${esc(name)}">Rename</button><button type="button" class="btn sm ghost" data-act="secdel" data-s="${esc(name)}">Remove</button>` : ""}</div>
+      <div class="cards">${list.map((p, k) => A ? arrCard(p, k, list.length) : pcard(p)).join("")}${q || A ? "" : `<button type="button" class="pcard addcard" data-act="pnew" data-sec="${esc(name)}">+ Add to ${esc(name)}</button>`}</div></section>`; };
+  $("#main").innerHTML = `${tabs()}<p class="small muted rintro">Finished bakery items, ready to put on the calendar, in your own sections. Placeholders hold a spot for something you haven't decided yet: put them on the calendar and swap them for a real product later.</p>
+    <div class="rbtools"><input type="search" id="pSearch" class="rsearch" placeholder="Search products" value="${esc(V.q)}" aria-label="Search products"><span class="spacer"></span><button type="button" class="btn" data-act="parrange" aria-pressed="${V.arrange}">${V.arrange ? "Done arranging" : "Arrange"}</button><button type="button" class="btn" data-act="phnew">+ Placeholder</button><button type="button" class="btn primary" data-act="pnew">+ New product</button></div>
+    ${phs.length || !q ? `<section class="sec"><div class="secbar"><h4>Placeholders <span class="muted">${phs.length}</span></h4></div><p class="small muted">Something to make on a day, still to be decided. Each can keep its dough or base; the rest is filled in from your ideas when you swap it for a product.</p>
+      <div class="cards">${phs.map(pcard).join("")}${q ? "" : `<button type="button" class="pcard addcard" data-act="phnew">+ Add placeholder</button>`}</div></section>` : ""}
+    ${secs.map((n, i) => secHtml(n, i, secs.length)).join("")}
+    ${others.length ? secHtml(NOSEC, -1, 0).replace(/data-act="sec(up|down|ren|del)"[^>]*>[^<]*<\/button>/g, "") : ""}
+    ${A ? `<div class="row sec"><button type="button" class="btn" data-act="secnew">+ New section</button></div>` : ""}`;
 }
+/* a product in arrange mode: move it up or down, or to another section */
+function arrCard(p, k, n) {
+  return `<div class="arr"><div class="row"><b class="grow">${esc(p.name)}</b><button type="button" class="btn sm ghost" data-act="pup" data-id="${p.id}" ${k === 0 ? "disabled" : ""} aria-label="Move ${esc(p.name)} up">↑</button><button type="button" class="btn sm ghost" data-act="pdown" data-id="${p.id}" ${k === n - 1 ? "disabled" : ""} aria-label="Move ${esc(p.name)} down">↓</button></div>
+    <label class="small muted">Section <select data-psec="${p.id}">${[...sectionList(), NOSEC].map(s => `<option ${s === secOf(p) ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label></div>`;
+}
+const upcomingOf = pid => S.upcoming.filter(x => x.product_id === pid);
+async function saveSections(list) { await DB.ups("bk_settings", { key: "sections", value: list }, "key"); S.sections = list; }
+async function renumber(list) { await Promise.all(list.map((p, i) => p.position === i + 1 ? null : DB.upd("bk_products", p.id, { position: i + 1 }))); }
 function pcard(p) {
   const parts = partsOf(p.id).map(x => rec(x.recipe_id)).filter(Boolean), d = prodDays(p.id), c = prodColor(p), wk = weekLine(p.id);
+  if (isPh(p)) { const set = partsOf(p.id).filter(x => !x.choice).map(x => rec(x.recipe_id)).filter(Boolean), up = upcomingOf(p.id);
+    return `<button type="button" class="pcard ph" data-act="popen" data-id="${p.id}"><div class="row"><h4>${esc(p.name)}</h4><span class="spacer"></span><span class="b">Placeholder</span></div>
+      <div class="small muted">${set.length ? esc(set.map(r => r.name).join(" + ")) + " + " : ""}<span class="phq">${esc((p.choice_label || "flavour").toLowerCase())} to decide</span></div>
+      <div class="small">${up.length ? `On ${plural(up.length, "upcoming day")}: ${esc(up.slice(0, 3).map(x => fmtD(x.date)).join(", "))}${up.length > 3 ? "…" : ""}` : wk ? esc(wk) : `<span class="muted">Not on the calendar</span>`}${p.category ? ` · ${esc(p.category)}` : ""}</div></button>`; }
   return `<button type="button" class="pcard ${c ? "rc" : ""}" data-act="popen" data-id="${p.id}"${cvar(c)}>
     <div class="row"><h4>${esc(p.name)}</h4><span class="spacer"></span>${p.active ? "" : `<span class="b">Off</span>`}${p.stock_mode ? `<span class="b acc">From stock</span>` : ""}${p.orderable ? `<span class="b spe">Orderable</span>` : ""}</div>
     <div class="small muted">${parts.length ? esc(parts.map(r => r.name).join(" + ")) : "No components yet"} · ${plural(d, "day")}</div>
     <div class="small">${[p.price != null ? `${money(p.price)} / ${esc(p.unit_label || "pcs")}` : "", wk ? esc(wk) : "", p.choice_label ? `Decide ${esc(p.choice_label.toLowerCase())}` : ""].filter(Boolean).join(" · ")}</div></button>`;
+}
+
+/* ---------- ideas tab ---------- */
+function renderIdeas() {
+  const all = S.recipes.filter(isIdea), F = IFILTERS.find(f => f[0] === V.ifilter) || IFILTERS[0], q = V.q.trim().toLowerCase();
+  const tags = [...new Set(all.flatMap(tagsOf))].sort();
+  const cnt = f => all.filter(r => !f[2] || f[2].includes(r.kind)).length;
+  const list = all.filter(r => (!F[2] || F[2].includes(r.kind)) && (!V.itag || tagsOf(r).includes(V.itag)) && (!q || r.name.toLowerCase().includes(q) || (r.notes || "").toLowerCase().includes(q) || tagsOf(r).some(t => t.toLowerCase().includes(q))))
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  $("#main").innerHTML = `${tabs()}<p class="small muted rintro">Quick notes and ideas saved from the Taste Lab. Give one ingredients and steps when you start testing it, and it moves to Components. Placeholders offer the ideas of their kind.</p>
+    <form class="iquick" id="iQuick"><input type="text" name="name" required placeholder="New idea: plum & bay leaf bun, try rye in the danish…" aria-label="Idea"><select name="kind" aria-label="Kind">${IKINDS.map(([k, l]) => `<option value="${k}" ${k === (F[2] ? F[2][0] : "filling") ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <textarea name="notes" placeholder="Notes (optional)" aria-label="Notes" style="grid-column:1/-1"></textarea>
+      <div class="row"><input type="text" name="tags" placeholder="Tags, comma separated: autumn, savoury" aria-label="Tags" style="flex:1 1 220px"><select name="for_product" aria-label="For a placeholder"><option value="">For a placeholder (optional)</option>${S.products.filter(isPh).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select><button type="submit" class="btn primary">Save idea</button></div></form>
+    <div class="ifilters" role="group" aria-label="Filter ideas">${IFILTERS.map(f => `<button type="button" data-act="ifilter" data-k="${f[0]}" aria-pressed="${V.ifilter === f[0]}">${f[1]} <span class="muted">${cnt(f)}</span></button>`).join("")}</div>
+    ${tags.length ? `<div class="ifilters" role="group" aria-label="Tags">${tags.map(t => `<button type="button" class="tagf" data-act="itag" data-t="${esc(t)}" aria-pressed="${V.itag === t}">#${esc(t)}</button>`).join("")}</div>` : ""}
+    <div class="rbtools"><input type="search" id="iSearch" class="rsearch" placeholder="Search ideas" value="${esc(V.q)}" aria-label="Search ideas"></div>
+    <div class="cards">${list.map(r => { const ph = r.for_product && prod(r.for_product);
+      return `<button type="button" class="icard" data-act="bopen" data-id="${r.id}"><div class="row"><h4 style="margin:0">${esc(r.name)}</h4><span class="spacer"></span><span class="b">${esc((IKINDS.find(k => k[0] === r.kind) || [0, r.kind])[1])}</span></div>
+        ${r.notes ? `<p>${esc(r.notes)}</p>` : ""}${tagsOf(r).length ? `<div class="tagl">${tagsOf(r).map(t => `<span>#${esc(t)}</span>`).join("")}</div>` : ""}
+        <div class="small muted">${[ph ? `For ${esc(ph.name)}` : "", r.origin ? esc(r.origin) : "", ingsOf(r.id).length ? `${ingsOf(r.id).length} ingredients` : ""].filter(Boolean).join(" · ")}</div></button>`; }).join("") || `<p class="muted">${all.length ? "No ideas match." : "No ideas yet. Write one above, or save some from the Taste Lab."}</p>`}</div>`;
+  $("#iQuick").addEventListener("submit", e => { e.preventDefault(); guard(() => saveQuickIdea(e.target)); });
+}
+async function saveQuickIdea(form) {
+  const fd = new FormData(form), g = k => (fd.get(k) ?? "").toString().trim(); if (!g("name")) return;
+  await DB.ins("bk_recipes", { name: g("name").slice(0, 160), kind: g("kind") || "filling", status: "idea", notes: g("notes") || null, tags: g("tags") ? [...new Set(g("tags").split(",").map(t => t.trim().replace(/^#/, "").toLowerCase()).filter(Boolean))] : [], for_product: g("for_product") || null, origin: "Quick note", position: S.recipes.length + 1 });
+  await load(); changed(); renderIdeas(); toast("Idea saved.");
 }
 
 /* ---------- product page ---------- */
@@ -1032,19 +1113,20 @@ function renderProduct(p) {
   const maxL = Math.max(0, ...need.comps.flatMap(cp => cp.need ? cp.need.lines.map(l => l.cost || 0) : []));
   const groups = []; tl.forEach(t => { let G = groups.find(g => g.rel === t.rel); if (!G) groups.push(G = { rel: t.rel, items: [] }); G.items.push(t); });
   const amtLbl = x => x.qty_per_unit != null ? fmtQty(x.qty_per_unit, x.unit) : `<span class="muted">amount not set</span>`;
-  $("#main").innerHTML = `<div class="bar noprint"><button type="button" class="btn sm ghost" data-act="bback">← Products</button><span class="spacer"></span><button type="button" class="btn sm" data-act="bprint">Print</button><button type="button" class="btn sm primary" data-act="pedit" data-id="${p.id}">Edit</button></div>
+  $("#main").innerHTML = `<div class="bar noprint"><button type="button" class="btn sm ghost" data-act="bback">← Products</button><span class="spacer"></span>${isPh(p) ? "" : `<button type="button" class="btn sm" data-act="bprint">Print</button>`}<button type="button" class="btn sm primary" data-act="pedit" data-id="${p.id}">Edit</button></div>
     <article class="rpage">
       <header class="rhead ${c ? "rc" : ""}"${cvar(c)}>
-        <div class="eyebrow">${KIND[p.kind][0]}${p.category ? " · " + esc(p.category) : ""}${p.active ? "" : " · off"}</div>
+        <div class="eyebrow">${isPh(p) ? "Placeholder" : KIND[p.kind][0]}${p.category ? " · " + esc(p.category) : ""}${p.active ? "" : " · off"}</div>
         <h2>${esc(p.name)}</h2>
         <div class="rfacts">${p.price != null ? `<span><b>Price</b> ${money(p.price)} / ${esc(p.unit_label || "pcs")}</span>` : ""}<span><b>Takes</b> ${plural(d, "day")}</span>${wk.some(x => x.qty > 0) ? `<span><b>Usual week</b> ${esc(weekLine(p.id))}</span>` : ""}${p.choice_label ? `<span><b>Decide</b> ${esc(p.choice_label)}, ${plural(p.decide_days, "day")} before</span>` : ""}${p.orderable ? `<span><b>Orders</b> ${plural(p.lead_days, "day")} notice · ${p.deposit_pct}% deposit</span>` : ""}${p.stock_mode ? `<span><b>From stock</b> keeps ${plural(p.shelf_days || 7, "day")}${p.batch_size ? ` · batch ${p.batch_size}` : ""}</span>` : ""}</div>
         <div class="row ractions noprint"><button type="button" class="btn primary" data-act="padd">Add to a day</button><button type="button" class="btn" data-act="ptmpl">Usual week (template)</button></div>
       </header>
       <section class="rsec"><h3>Made from</h3>
-        ${parts.length ? `<div class="list mfrom">${parts.map(x => { const r = rec(x.recipe_id); if (!r) return ""; const st = STATUS[r.status || "idea"]; return `<div class="li"><span class="grow"><button type="button" class="linkbtn" data-act="bopen" data-id="${r.id}">${r.color ? `<i class="pdot" style="--rc:${esc(r.color)}"></i>` : ""}${esc(r.name)}</button> ${x.choice && p.choice_label ? `<span class="b acc">${esc(p.choice_label)} picked per day</span>` : `<span class="b ${st[1]}">${st[0]}</span>`}<br><span class="small muted">${RKIND1[r.kind] || r.kind} · ${readyLbl(p.stock_mode ? 0 : x.ready_offset)} · ${plural(daysOf(r.id), "day")}${x.choice && p.choice_label ? " · used until something is picked" : ""}</span></span><b>${amtLbl(x)}</b><span class="small muted">per ${esc(p.unit_label === "pcs" ? "piece" : p.unit_label || "piece")}</span></div>`; }).join("")}</div>`
+        ${parts.length ? `<div class="list mfrom">${parts.map(x => { const r = rec(x.recipe_id); if (!r) return ""; const st = STATUS[r.status || "idea"]; return `<div class="li"><span class="grow"><button type="button" class="linkbtn" data-act="bopen" data-id="${r.id}">${r.color ? `<i class="pdot" style="--rc:${esc(r.color)}"></i>` : ""}${esc(r.name)}</button> ${x.choice && p.choice_label ? `<span class="b acc">${isPh(p) ? `${esc(p.choice_label)}: to decide` : `${esc(p.choice_label)} picked per day`}</span>` : `<span class="b ${st[1]}">${st[0]}</span>`}<br><span class="small muted">${RKIND1[r.kind] || r.kind} · ${readyLbl(p.stock_mode ? 0 : x.ready_offset)} · ${plural(daysOf(r.id), "day")}${x.choice && p.choice_label ? isPh(p) ? " · holds the amount and steps until you swap in a product" : " · used until something is picked" : ""}</span></span><b>${amtLbl(x)}</b><span class="small muted">per ${esc(p.unit_label === "pcs" ? "piece" : p.unit_label || "piece")}</span></div>`; }).join("")}</div>`
           : `<p class="muted">No components yet. Tap Edit to choose the dough, filling and so on this product is made from.</p>`}
       </section>
-      ${(() => { const so = p.choice_label ? slotOptions(p) : null; if (!so) return ""; return `<section class="rsec"><h3>${esc(p.choice_label)} options <span class="muted small">${so.opts.length}</span></h3>
+      ${isPh(p) ? phSection(p) : ""}
+      ${(() => { const so = p.choice_label && !isPh(p) ? slotOptions(p) : null; if (!so) return ""; return `<section class="rsec"><h3>${esc(p.choice_label)} options <span class="muted small">${so.opts.length}</span></h3>
         <p class="small muted">${["filling", "topping", "glaze"].includes(so.slot.kind) ? `Your ${esc((RKINDS.find(k => k[0] === so.slot.kind) || [0, "components"])[1].toLowerCase())}` : `Variations of ${esc(so.slot.name)} (Make a variation on it to add one)`}: picked per day in the planner (Needs attention, or the day's plan). New names typed there are added here as ideas.${so.x.qty_per_unit != null ? ` Cost for ${fmtQty(so.x.qty_per_unit, so.x.unit)} per ${esc(p.unit_label === "pcs" ? "piece" : p.unit_label)}.` : ""}</p>
         <div class="list mfrom">${so.opts.map(o => `<div class="li"><span class="grow"><button type="button" class="linkbtn" data-act="bopen" data-id="${o.r.id}">${esc(o.r.name)}</button> <span class="b ${STATUS[o.r.status || "idea"][1]}">${STATUS[o.r.status || "idea"][0]}</span>${o.c && o.c.missing.length ? `<br><span class="small muted">no price: ${esc(o.c.missing.map(m => m.name).join(", "))}</span>` : !o.c ? `<br><span class="small muted">${ingsOf(o.r.id).length ? "can't scale to a piece yet" : "no ingredients yet"}</span>` : ""}</span><b>${o.c && o.c.priced ? `${o.c.missing.length ? "≥ " : "≈ "}${money(o.c.cost)}` : ""}</b></div>`).join("") || `<p class="small muted">None yet.</p>`}</div>
         <div class="row noprint" style="margin-top:8px">${["filling", "topping", "glaze"].includes(so.slot.kind) ? `<button type="button" class="btn sm" data-act="bnew" data-k="${so.slot.kind}">+ Add an option</button>` : `<button type="button" class="btn sm" data-act="bopen" data-id="${so.slot.id}">Open ${esc(so.slot.name)} to make a variation</button>`}</div></section>`; })()}
@@ -1075,22 +1157,40 @@ function renderProduct(p) {
     </article>`;
 }
 
+/* a placeholder: its upcoming days, and the ideas that could become the real product */
+function phIdeas(p) {
+  const x = partsOf(p.id).find(y => y.choice), slot = x && rec(x.recipe_id), kind = slot ? slot.kind : null, slots = new Set(S.parts.filter(y => y.choice).map(y => y.recipe_id)), RANK = { idea: 0, testing: 1, keeper: 2 };
+  return S.recipes.filter(r => !slots.has(r.id) && (r.for_product === p.id || (kind && (["filling", "topping", "glaze"].includes(kind) ? r.kind === kind : r.parent_id === slot.id))))
+    .sort((a, b) => (b.for_product === p.id) - (a.for_product === p.id) || (RANK[a.status || "idea"] - RANK[b.status || "idea"]) || a.name.localeCompare(b.name));
+}
+function phSection(p) {
+  const up = upcomingOf(p.id), ideas = phIdeas(p);
+  return `<section class="rsec"><h3>On the calendar <span class="muted small">${up.length}</span></h3>
+      ${up.length ? `<div class="list">${up.map(x => `<div class="li"><span class="grow">${fmtD(x.date)}</span><b>${x.qty}</b><button type="button" class="btn sm" data-act="phgo" data-date="${x.date}" data-id="${x.id}">Decide in the planner</button></div>`).join("")}</div>` : `<p class="small muted">Not planned yet. Use “Add to a day”, or put it in the usual week.</p>`}</section>
+    <section class="rsec"><h3>Ideas for it <span class="muted small">${ideas.length}</span></h3>
+      <p class="small muted">Your ${esc((p.choice_label || "flavour").toLowerCase())} ideas and components${ideas.some(r => r.for_product === p.id) ? ", saved for this placeholder first" : ""}. “Make the product” saves a finished product from this placeholder with that ${esc((p.choice_label || "flavour").toLowerCase())}, then lets you swap it in on the calendar.</p>
+      <div class="list mfrom">${ideas.map(r => `<div class="li"><span class="grow"><button type="button" class="linkbtn" data-act="bopen" data-id="${r.id}">${esc(r.name)}</button> <span class="b ${STATUS[r.status || "idea"][1]}">${STATUS[r.status || "idea"][0]}</span>${r.for_product === p.id ? ` <span class="b acc">For this</span>` : ""}${r.notes ? `<br><span class="small muted">${esc(r.notes.slice(0, 120))}${r.notes.length > 120 ? "…" : ""}</span>` : ""}</span><button type="button" class="btn sm" data-act="phmake" data-id="${p.id}" data-rid="${r.id}">Make the product</button></div>`).join("") || `<p class="small muted">No ideas yet. Add one in the Ideas tab, save some from the Taste Lab, or get suggestions when you decide it in the planner.</p>`}</div>
+      <div class="row noprint" style="margin-top:8px"><button type="button" class="btn sm" data-act="inewfor" data-id="${p.id}">+ Idea for this</button><button type="button" class="btn sm" data-act="phmake" data-id="${p.id}">New product from this placeholder</button></div></section>`;
+}
+
 /* ---------- product editor ---------- */
-function productSheet(id, kind) {
-  const p = id ? prod(id) : { id: null, name: "", kind: kind || "regular", category: "", price: null, unit_label: "pcs", default_qty: 12, choice_label: "", choice_count: 1, decide_days: 2, orderable: kind === "special", lead_days: 2, deposit_pct: 50, order_note: "", active: true, notes: "", stock_mode: false, shelf_days: 7, batch_size: null };
-  const parts = id ? partsOf(id) : [];
+function productSheet(id, kind, preset) {
+  const p = id ? prod(id) : Object.assign({ id: null, name: "", kind: kind || "regular", category: "", price: null, unit_label: "pcs", default_qty: 12, choice_label: "", choice_count: 1, decide_days: 2, orderable: kind === "special", lead_days: 2, deposit_pct: 50, order_note: "", active: true, notes: "", stock_mode: false, shelf_days: 7, batch_size: null, is_placeholder: false }, preset || {});
+  const parts = id ? partsOf(id) : (preset && preset.parts) || [];
   const sorted = S.recipes.slice().sort((a, b) => RKINDS.findIndex(k => k[0] === a.kind) - RKINDS.findIndex(k => k[0] === b.kind) || a.name.localeCompare(b.name));
   const recOpts = sel => RKINDS.map(([k, l]) => { const list = sorted.filter(r => r.kind === k); return list.length ? `<optgroup label="${l}">${list.map(r => `<option value="${r.id}" ${r.id === sel ? "selected" : ""}>${esc(r.name)} (${daysOf(r.id)} d)</option>`).join("")}</optgroup>` : ""; }).join("");
   const offOpts = sel => [0, -1, -2, -3].map(v => `<option value="${v}" ${+sel === v ? "selected" : ""}>${readyLbl(v)}</option>`).join("");
-  const partRow = x => `<div class="partrow" data-part><select data-f="recipe_id" aria-label="Component">${recOpts(x.recipe_id)}</select><select data-f="ready_offset" aria-label="When ready">${offOpts(x.ready_offset || 0)}</select><input type="number" step="any" data-f="qty_per_unit" value="${x.qty_per_unit ?? ""}" placeholder="per piece" aria-label="Amount per piece"><select data-f="unit" aria-label="Unit">${["g", "pcs", "ml"].map(u => `<option ${u === (x.unit || "g") ? "selected" : ""}>${u}</option>`).join("")}</select><label class="slotr" title="This part is picked per day (topping, filling, flavour)"><input type="radio" name="slot" data-f="choice" ${x.choice ? "checked" : ""}> per day</label><button type="button" class="btn sm ghost" data-act="rmrow" aria-label="Remove">✕</button></div>`;
-  openSheet(`${head(id ? esc(p.name) : "New product", esc(KIND[p.kind][0]))}
+  const partRow = x => `<div class="partrow" data-part><select data-f="recipe_id" aria-label="Component">${recOpts(x.recipe_id)}</select><select data-f="ready_offset" aria-label="When ready">${offOpts(x.ready_offset || 0)}</select><input type="number" step="any" data-f="qty_per_unit" value="${x.qty_per_unit ?? ""}" placeholder="per piece" aria-label="Amount per piece"><select data-f="unit" aria-label="Unit">${["g", "pcs", "ml"].map(u => `<option ${u === (x.unit || "g") ? "selected" : ""}>${u}</option>`).join("")}</select><label class="slotr" title="The part that's still open (filling, topping, flavour)"><input type="radio" name="slot" data-f="choice" ${x.choice ? "checked" : ""}> to decide</label><button type="button" class="btn sm ghost" data-act="rmrow" aria-label="Remove">✕</button></div>`;
+  const secs = [...new Set([...sectionList(), ...(p.category && !sectionList().includes(p.category) ? [p.category] : [])])];
+  openSheet(`${head(id ? esc(p.name) : p.is_placeholder ? "New placeholder" : preset && preset.from ? "New product" : "New product", p.is_placeholder ? "Placeholder" : preset && preset.from ? `From ${esc(preset.from)}` : esc(KIND[p.kind][0]))}
     <form id="pForm" class="list">
-      <div class="grid2"><label class="f">Name<input type="text" name="name" required value="${esc(p.name)}"></label>
+      <label class="f inline"><input type="checkbox" name="is_placeholder" ${p.is_placeholder ? "checked" : ""}> Placeholder: something to make, still to be decided</label>
+      <div class="grid2"><label class="f">Name<input type="text" name="name" required value="${esc(p.name)}" placeholder="${p.is_placeholder ? "Weekend bun, Sweet focaccia…" : ""}"></label>
       <label class="f">Type<select name="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${k === p.kind ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label></div>
-      <div class="grid3"><label class="f">Category<input type="text" name="category" value="${esc(p.category || "")}" placeholder="Focaccia, Buns…"></label>
+      <div class="grid3"><label class="f">Section<select name="category" data-secsel><option value="">${NOSEC}</option>${secs.map(s => `<option ${s === p.category ? "selected" : ""}>${esc(s)}</option>`).join("")}<option value="__new">New section…</option></select><input type="text" name="newsec" placeholder="New section name" hidden></label>
       <label class="f">Price €<input type="number" step="0.01" name="price" value="${p.price ?? ""}"></label>
       <label class="f">Sold per<input type="text" name="unit_label" value="${esc(p.unit_label || "pcs")}" placeholder="pcs, slices, cake"></label></div>
-      <div class="sec"><h4>Made from</h4><p class="small muted">Components, when each must be ready, and how much goes into one piece. The amount drives batch totals and the shopping list. Mark the part you pick per day (e.g. Bun fillings) as <b>per day</b>: it holds the portion and steps, and the options are your other components of that kind.</p><div id="pParts">${parts.map(partRow).join("")}</div>
+      <div class="sec"><h4>Made from</h4><p class="small muted">Components, when each must be ready, and how much goes into one piece. The amount drives batch totals and the shopping list. On a placeholder, mark the open part (e.g. Bun fillings) <b>to decide</b>: it holds the portion and steps until you swap in a product, and your ideas of that kind are offered for it.</p><div id="pParts">${parts.map(partRow).join("")}</div>
         ${S.recipes.length ? `<button type="button" class="btn sm" data-act="addpart">+ Component</button>` : `<p class="small muted">Add components first (Components tab).</p>`}
         <template id="partTpl">${partRow({ recipe_id: sorted[0]?.id, ready_offset: 0, unit: "g" })}</template></div>
       <div class="sec"><h4>Planning</h4><div class="grid2"><label class="f">Usual quantity a day<input type="number" name="default_qty" min="0" value="${p.default_qty}"></label></div>
@@ -1098,8 +1198,8 @@ function productSheet(id, kind) {
         <div class="grid2" style="margin-top:8px"><label class="f">Keeps for (days)<input type="number" name="shelf_days" min="1" value="${p.shelf_days || 7}"></label>
         <label class="f">Usual batch size<input type="number" name="batch_size" min="1" value="${p.batch_size ?? ""}"></label></div>
         <p class="small muted">Stock products: daily quantities mean expected sales, and the Stock tab tells you when to make the next batch.</p></div>
-      <div class="sec"><h4>Open choice</h4><div class="grid3">
-        <label class="f">What to decide<input type="text" name="choice_label" value="${esc(p.choice_label || "")}" placeholder="Toppings, Flavours…"></label>
+      <div class="sec"><h4>Still to decide</h4><p class="small muted">For a placeholder: what's open (Filling, Topping…) and how many days before the sale day to decide it. For special orders: the details to ask for.</p><div class="grid3">
+        <label class="f">What to decide<input type="text" name="choice_label" value="${esc(p.choice_label || "")}" placeholder="Filling, Topping…"></label>
         <label class="f">How many<input type="number" name="choice_count" min="1" value="${p.choice_count}"></label>
         <label class="f">Decide days before<input type="number" name="decide_days" min="0" value="${p.decide_days}"></label></div></div>
       <div class="sec"><h4>Orders</h4><label class="f inline"><input type="checkbox" name="orderable" ${p.orderable ? "checked" : ""}> Show on the order forms</label>
@@ -1109,21 +1209,35 @@ function productSheet(id, kind) {
       <label class="f">Notes<textarea name="notes">${esc(p.notes || "")}</textarea></label>
       <label class="f inline sec"><input type="checkbox" name="active" ${p.active ? "checked" : ""}> Active</label>
       <div class="row sec"><button type="submit" class="btn primary">Save</button><span class="spacer"></span>${id ? `<button type="button" class="btn warn" data-act="pdel" data-id="${id}">Delete</button>` : ""}</div>
-    </form>`, sh => { sh.querySelector("#pForm").addEventListener("submit", e => { e.preventDefault(); guard(() => saveProduct(p, e.target)); }); });
+    </form>`, sh => { sh.querySelector("#pForm").addEventListener("submit", e => { e.preventDefault(); guard(() => saveProduct(p, e.target)); });
+      const ss = sh.querySelector("[data-secsel]"); ss.addEventListener("change", () => { const nw = sh.querySelector("[name=newsec]"); nw.hidden = ss.value !== "__new"; if (!nw.hidden) nw.focus(); }); });
 }
 async function saveProduct(p, form) {
   const fd = new FormData(form), g = k => (fd.get(k) ?? "").toString();
-  const row = { name: g("name").trim(), kind: g("kind"), category: g("category").trim() || null, price: g("price") === "" ? null : +g("price"), default_qty: +g("default_qty") || 0,
+  const sec = g("category") === "__new" ? g("newsec").trim() : g("category").trim();
+  const row = { name: g("name").trim(), kind: g("kind"), category: sec || null, is_placeholder: !!fd.get("is_placeholder"), price: g("price") === "" ? null : +g("price"), default_qty: +g("default_qty") || 0,
     choice_label: g("choice_label").trim() || null, choice_count: Math.max(1, +g("choice_count") || 1), decide_days: Math.max(0, +g("decide_days") || 0),
     orderable: !!fd.get("orderable"), lead_days: Math.max(0, +g("lead_days") || 0), deposit_pct: Math.min(100, Math.max(0, +g("deposit_pct") || 0)), unit_label: g("unit_label").trim() || "pcs",
     order_note: g("order_note").trim() || null, notes: g("notes").trim() || null, active: !!fd.get("active"), stock_mode: !!fd.get("stock_mode"), shelf_days: Math.max(1, +g("shelf_days") || 7), batch_size: g("batch_size") === "" ? null : Math.max(1, +g("batch_size")) };
   if (!row.name) throw new Error("Give the product a name.");
+  if (row.is_placeholder && !row.choice_label) row.choice_label = "Flavour";
+  if (sec && !(S.sections || []).includes(sec)) await saveSections([...sectionList(), sec]);
   let id = p.id;
-  if (id) await DB.upd("bk_products", id, row); else { row.position = S.products.length + 1; id = (await DB.ins("bk_products", row))[0].id; }
+  if (id) await DB.upd("bk_products", id, row); else { row.position = Math.max(0, ...S.products.map(x => x.position || 0)) + 1; id = (await DB.ins("bk_products", row))[0].id; }
   const rows = $$("#pParts [data-part]", form).map((el, i) => ({ product_id: id, recipe_id: $("[data-f=recipe_id]", el).value, ready_offset: +$("[data-f=ready_offset]", el).value, qty_per_unit: $("[data-f=qty_per_unit]", el).value === "" ? null : +$("[data-f=qty_per_unit]", el).value, unit: $("[data-f=unit]", el).value, choice: !!row.choice_label && $("[data-f=choice]", el).checked, position: i })).filter(r => r.recipe_id);
   await DB.del("bk_product_parts", partsOf(id).map(x => x.id));
   if (rows.length) await DB.ins("bk_product_parts", rows);
-  await load(); closeSheet(); changed(true); toast("Product saved."); openP(id);
+  await load(); closeSheet(); changed(true); toast(row.is_placeholder ? "Placeholder saved." : "Product saved."); openP(id);
+  if (p.fromPh && !row.is_placeholder) { if (p.ideaId && rec(p.ideaId) && isIdea(rec(p.ideaId))) { await DB.upd("bk_recipes", p.ideaId, { status: "testing", updated_at: new Date().toISOString() }); await load(); }
+    if (upcomingOf(p.fromPh).length) post("rb:phreplace", { ph: p.fromPh, id }); }
+}
+/* a new product from a placeholder: same section, price and parts, with the idea in the open part */
+function productFromPh(ph, rid) {
+  const r = rid ? rec(rid) : null, noun = (ph.category || "").toLowerCase().replace(/ies$/, "y").replace(/s$/, "");
+  const name = r ? (noun && !r.name.toLowerCase().includes(noun) && noun !== "special" ? `${r.name} ${noun}` : r.name) : "";
+  const parts = partsOf(ph.id).map(x => ({ ...x, id: null, choice: false, recipe_id: x.choice && r ? r.id : x.recipe_id }));
+  if (r && !parts.some(x => x.recipe_id === r.id)) parts.push({ recipe_id: r.id, ready_offset: 0, qty_per_unit: null, unit: "g", choice: false });
+  productSheet(null, ph.kind === "special" ? "regular" : ph.kind, { name: name.charAt(0).toUpperCase() + name.slice(1), category: ph.category, price: ph.price, unit_label: ph.unit_label, default_qty: ph.default_qty, decide_days: ph.decide_days, parts, from: ph.name, fromPh: ph.id, ideaId: r ? r.id : null });
 }
 function addDaySheet(p) {
   const tm = addDays(todayISO(), 1);
@@ -1153,11 +1267,11 @@ function renderRecipe(r) {
   const cost = new Map(ings.map(i => [i.id, rowCost(i, x)])), maxC = Math.max(0, ...[...cost.values()].filter(v => v != null));
   const stepMode = chain.some(s => s.body) || ings.some(i => i.step_id);
   const days = [...new Set(chain.map(s => s.day))].sort((a, b) => a - b);
-  $("#main").innerHTML = `<div class="bar noprint"><button type="button" class="btn sm ghost" data-act="bback">← Components</button><span class="spacer"></span><button type="button" class="btn sm" data-act="bprint">Print</button><button type="button" class="btn sm primary" data-act="bedit" data-id="${r.id}">Edit</button></div>
+  $("#main").innerHTML = `<div class="bar noprint"><button type="button" class="btn sm ghost" data-act="bback">← ${isIdea(r) ? "Ideas" : "Components"}</button><span class="spacer"></span><button type="button" class="btn sm" data-act="bprint">Print</button><button type="button" class="btn sm primary" data-act="bedit" data-id="${r.id}">Edit</button></div>
     <article class="rpage">
       <header class="rhead ${r.color ? "rc" : ""}"${cvar(r.color)}>
         <div class="eyebrow">${RKIND1[r.kind] || r.kind}${r.yield_note ? " · " + esc(r.yield_note) : y ? " · makes " + fmtQty(y.q, y.u) : ""}</div>
-        <h2>${esc(r.name)}</h2>
+        <h2>${esc(r.name)}</h2>${tagsOf(r).length || (r.for_product && prod(r.for_product)) ? `<div class="tagl">${r.for_product && prod(r.for_product) ? `<span>For ${esc(prod(r.for_product).name)}</span>` : ""}${tagsOf(r).map(t => `<span>#${esc(t)}</span>`).join("")}</div>` : ""}
         <div class="seg stseg noprint" role="group" aria-label="Recipe status">${Object.entries(STATUS).map(([k, v]) => `<button type="button" data-act="bstatus" data-k="${k}" aria-pressed="${st === k}" title="${v[2]}">${k === "keeper" ? "★ " : ""}${v[0]}</button>`).join("")}</div>
         <div class="rfacts">${par ? `<span><b>Variation of</b> <button type="button" class="linkbtn" data-act="bopen" data-id="${par.id}">${esc(par.name)}</button></span>` : r.origin ? `<span><b>From</b> ${esc(r.origin)}</span>` : ""}${(r.oven || []).length ? `<span><b>Oven</b> ${esc(ovenLine(r.oven))}</span>` : ""}${cdays ? `<span><b>Takes</b> ${plural(cdays, "day")}</span>` : ""}${uses.length ? `<span><b>Used in</b> ${uses.map(u => `<button type="button" class="linkbtn" data-act="popen" data-id="${u.p.id}">${esc(u.p.name)}</button>`).join(", ")}</span>` : ""}</div>
         <div class="row ractions noprint"><button type="button" class="btn" data-act="tplan">Plan a test bake</button><button type="button" class="btn" data-act="tlog">Log a test</button><button type="button" class="btn" data-act="bvar">Make a variation</button><button type="button" class="btn ghost" data-act="bidea">Use for a day's choice</button></div>
@@ -1251,6 +1365,7 @@ function editSheet(id, preset) {
       ${(r.method || "").trim() ? `<div class="sec"><h4>Method (text)</h4><p class="small muted">Older method text. Turn each line into a step to attach instructions and ingredients to it.</p><textarea name="method" style="min-height:120px">${esc(r.method || "")}</textarea><div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="splitmethod">Turn lines into steps</button></div></div>` : `<input type="hidden" name="method" value="">`}
       <div class="sec"><h4>Oven</h4><div id="bOven">${(r.oven || []).map(ovRow).join("")}</div><button type="button" class="btn sm" data-act="badov">+ Oven stage</button><template id="bOvTpl">${ovRow({})}</template></div>
       <label class="f">Notes<textarea name="notes">${esc(r.notes || "")}</textarea></label>
+      <div class="grid2"><label class="f">Tags<input type="text" name="tags" value="${esc(tagsOf(r).join(", "))}" placeholder="autumn, savoury, to test"></label><label class="f">Idea for a placeholder<select name="for_product"><option value="">None</option>${S.products.filter(isPh).map(p => `<option value="${p.id}" ${p.id === r.for_product ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label></div>
       <div class="grid2"><label class="f">Source<input type="text" name="source" value="${esc(r.source || "")}" placeholder="Book, page, link"></label><label class="f">Came from<input type="text" name="origin" value="${esc(r.origin || "")}" placeholder="e.g. Taste Lab · Crème pâtissière"></label></div>
       <div class="sec"><h4>Colour on the calendar</h4><div class="swatches" role="radiogroup" aria-label="Colour">${PALETTE.map(c => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="color" value="${c}" ${r.color === c ? "checked" : ""}><span></span></label>`).join("")}<label class="sw none" title="No colour"><input type="radio" name="color" value="" ${!r.color ? "checked" : ""}><span>×</span></label></div></div>
       <div class="row sec"><button type="submit" class="btn primary">Save</button><span class="spacer"></span>${id ? `<button type="button" class="btn warn" data-act="bdelete" data-id="${id}">Delete</button>` : ""}</div>
@@ -1310,7 +1425,8 @@ async function saveRecipe(r, form) {
   const fd = new FormData(form), g = k => (fd.get(k) ?? "").toString();
   const oven = $$("#bOven [data-oven]", form).map(el => ({ t: +$("[data-f=t]", el).value || null, m: +$("[data-f=m]", el).value || null, n: $("[data-f=n]", el).value.trim() })).filter(o => o.t || o.m);
   const row = { name: g("name").trim(), kind: g("kind"), status: g("status") || "idea", yield_qty: g("yield_qty") === "" ? null : +g("yield_qty"), yield_unit: g("yield_unit") || null, yield_note: g("yield_note").trim() || null,
-    method: g("method").trim() || null, oven, notes: g("notes").trim() || null, source: g("source").trim() || null, origin: g("origin").trim() || null, color: g("color") || null, updated_at: new Date().toISOString() };
+    method: g("method").trim() || null, oven, notes: g("notes").trim() || null, source: g("source").trim() || null, origin: g("origin").trim() || null, color: g("color") || null, updated_at: new Date().toISOString(),
+    tags: [...new Set(g("tags").split(",").map(t => t.trim().replace(/^#/, "").toLowerCase()).filter(Boolean))], for_product: g("for_product") || null };
   if (!row.name) throw new Error("Give the component a name.");
   let id = r.id;
   if (id) await DB.upd("bk_recipes", id, row); else { row.position = S.recipes.length + 1; if (r.parent_id) row.parent_id = r.parent_id; id = (await DB.ins("bk_recipes", row))[0].id; }
@@ -1410,6 +1526,14 @@ function toastLink(msg, label, fn) {
 }
 
 /* ---------- actions ---------- */
+async function movProd(id, dir) {
+  const p = prod(id); if (!p) return;
+  const list = S.products.filter(x => !isPh(x) && secOf(x) === secOf(p)).sort((a, b) => (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name)), i = list.indexOf(p), j = i + dir;
+  if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]];
+  const pos = list.map(x => x.position || 0).sort((a, b) => a - b); const uniq = new Set(pos).size === pos.length;
+  await Promise.all(list.map((x, k) => { const np = uniq ? pos[k] : (pos[0] || 0) + k + 1; return x.position === np ? null : DB.upd("bk_products", x.id, { position: np }); }));
+  await load(); changed(); renderProducts();
+}
 const ACT = {
   close: () => closeSheet(),
   rtab: el => { V.tab = el.dataset.t; store.set("bk.rtab", V.tab); V.q = ""; V.id = V.pid = null; render(); },
@@ -1419,7 +1543,23 @@ const ACT = {
   bback: () => { V.id = null; V.pid = null; V.from = null; render(); window.scrollTo({ top: 0 }); },
   bnew: el => guard(async () => { await kitchen(); editSheet(null, { kind: el.dataset.k || "bake" }); }),
   bedit: el => guard(async () => { await kitchen(); editSheet(el.dataset.id); }),
-  pnew: el => productSheet(null, el.dataset.k || "regular"),
+  pnew: el => productSheet(null, el.dataset.k || "regular", el.dataset.sec && el.dataset.sec !== NOSEC ? { category: el.dataset.sec } : null),
+  phnew: () => productSheet(null, "regular", { is_placeholder: true, choice_label: "Filling", default_qty: 12 }),
+  phmake: el => { const ph = prod(el.dataset.id); if (ph) productFromPh(ph, el.dataset.rid || null); },
+  phgo: el => post("rb:goto", { view: "week", date: el.dataset.date, decide: el.dataset.id }),
+  inewfor: el => { V.tab = "ideas"; V.pid = null; V.id = null; store.set("bk.rtab", "ideas"); render(); const f = $("#iQuick"); if (f) { f.for_product.value = el.dataset.id; const ph = prod(el.dataset.id), x = ph && partsOf(ph.id).find(y => y.choice), k = x && rec(x.recipe_id)?.kind; if (k && IKINDS.some(z => z[0] === k)) f.kind.value = k; f.name.focus(); } },
+  ifilter: el => { V.ifilter = el.dataset.k; renderIdeas(); },
+  itag: el => { V.itag = V.itag === el.dataset.t ? null : el.dataset.t; renderIdeas(); },
+  parrange: () => { V.arrange = !V.arrange; V.q = ""; renderProducts(); },
+  secnew: () => guard(async () => { const n = (prompt("Name of the new section") || "").trim(); if (!n) return; if (sectionList().includes(n)) return toast("That section already exists."); await saveSections([...sectionList(), n]); renderProducts(); }),
+  secup: el => guard(async () => { const l = sectionList(), i = l.indexOf(el.dataset.s); if (i > 0) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; await saveSections(l); renderProducts(); } }),
+  secdown: el => guard(async () => { const l = sectionList(), i = l.indexOf(el.dataset.s); if (i >= 0 && i < l.length - 1) { [l[i + 1], l[i]] = [l[i], l[i + 1]]; await saveSections(l); renderProducts(); } }),
+  secren: el => guard(async () => { const old = el.dataset.s, n = (prompt(`Rename “${old}” to`, old) || "").trim(); if (!n || n === old) return; if (sectionList().includes(n)) return toast("That section already exists.");
+    await Promise.all(S.products.filter(p => p.category === old).map(p => DB.upd("bk_products", p.id, { category: n }))); await saveSections(sectionList().map(s => s === old ? n : s)); await load(); changed(); renderProducts(); }),
+  secdel: el => guard(async () => { const s = el.dataset.s, n = S.products.filter(p => !isPh(p) && p.category === s).length; if (!confirm(n ? `Remove the section “${s}”? Its ${n} product${n > 1 ? "s" : ""} move to ${NOSEC}.` : `Remove the section “${s}”?`)) return;
+    await Promise.all(S.products.filter(p => p.category === s).map(p => DB.upd("bk_products", p.id, { category: null }))); await saveSections(sectionList().filter(x => x !== s)); await load(); changed(); renderProducts(); }),
+  pup: el => guard(() => movProd(el.dataset.id, -1)),
+  pdown: el => guard(() => movProd(el.dataset.id, 1)),
   pedit: el => productSheet(el.dataset.id),
   pdel: el => guard(async () => { const p = prod(el.dataset.id); if (!p || !confirm(`Delete ${p.name}? Its planned days and steps go too. To pause it, untick Active instead.`)) return; await DB.del("bk_products", [p.id]); await load(); closeSheet(); changed(true); V.pid = null; render(); toast("Product deleted."); }),
   padd: () => { const p = prod(V.pid); if (p) addDaySheet(p); },
@@ -1460,12 +1600,14 @@ document.addEventListener("input", e => {
   if (e.target.closest?.("#rDays") && e.target.dataset.f === "title") refreshStepRefs(e.target.closest("form"));
   const row = e.target.closest?.(".bing[data-ing]");
   if (row && ["name", "kos"].includes(e.target.dataset.f)) { if (e.target.dataset.f === "name") delete row.dataset.nosug; clearTimeout(KSUG_T); KSUG_T = setTimeout(() => ksug(row), 250); }
+  if (e.target.id === "iSearch") { V.q = e.target.value; const pos = e.target.selectionStart; renderIdeas(); const s = $("#iSearch"); s.focus(); try { s.setSelectionRange(pos, pos); } catch {} }
   if (e.target.id === "pSearch") { V.q = e.target.value; const pos = e.target.selectionStart; renderProducts(); const s = $("#pSearch"); s.focus(); try { s.setSelectionRange(pos, pos); } catch {} }
 });
 document.addEventListener("change", e => {
   if (e.target.matches?.("#bIngs [data-f=step]")) { e.target.dataset.cur = e.target.value; refreshStepRefs(e.target.closest("form")); }
   if (e.target.id === "rTarget") { const r = rec(V.id), y = recYield(r); const v = +e.target.value; if (y && v > 0) { V.x = v / y.q; renderRecipe(r); } }
   if (e.target.id === "pPrice") { const p = prod(V.pid), v = e.target.value === "" ? null : Math.max(0, +e.target.value); if (p) guard(async () => { await DB.upd("bk_products", p.id, { price: v }); await load(); renderProduct(prod(p.id)); changed(); toast("Price saved."); }); }
+  if (e.target.dataset?.psec) { const p = prod(e.target.dataset.psec), v = e.target.value; if (p) guard(async () => { const cat = v === NOSEC ? null : v; const maxPos = Math.max(0, ...S.products.filter(x => secOf(x) === v).map(x => x.position || 0)); await DB.upd("bk_products", p.id, { category: cat, position: maxPos + 1 }); await load(); changed(); renderProducts(); }); }
   if (e.target.id === "pN") { const v = Math.round(+e.target.value); if (v > 0) { V.n = v; renderProduct(prod(V.pid)); } }
 });
 window.addEventListener("message", e => {
