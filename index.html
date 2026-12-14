@@ -1340,7 +1340,7 @@ function renderSetup() {
         <label class="f">Staff order link<span class="linkbox"><input type="text" readonly value="${esc(L.staff)}"><button type="button" class="btn sm" data-act="copy" data-v="${esc(L.staff)}">Copy</button></span></label>
         <div><button type="button" class="btn sm warn" data-act="newtoken">Make a new staff link</button> <span class="small muted">The old link stops working.</span></div>
       </div></section>
-      <div class="row"><button type="submit" class="btn primary">Save settings</button><span class="spacer"></span><button type="button" class="btn" data-act="theme">Light / dark</button><button type="button" class="btn" data-act="signout">Sign out</button></div>
+      <div class="row"><button type="submit" class="btn primary">Save settings</button><span class="spacer"></span><button type="button" class="btn" data-act="theme">Light / dark</button><button type="button" class="btn" data-act="chpw">Change password</button><button type="button" class="btn" data-act="signout">Sign out</button></div>
     </form>`;
   }
   $("#main").innerHTML = `<div class="bar"><h2>Setup</h2></div>
@@ -1893,6 +1893,7 @@ const ACT = {
   newtoken: async () => { if (!confirm("Make a new staff link? The old one stops working.")) return; await DB.ups("bk_settings", { key: "staff", value: { token: uid().replace(/-/g, "") } }, "key"); await loadStatic(); renderSetup(); toast("New staff link ready. Share it with your colleagues."); },
   theme: () => { const r = document.documentElement; const cur = r.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); r.dataset.theme = cur === "dark" ? "light" : "dark"; store.set("bk.theme", r.dataset.theme); },
   signout: async () => { await AUTH.signOut(); location.reload(); },
+  chpw: () => showSetPassword(true),
   /* task sheet */
   tstatus: async el => { await DB.upd("bk_tasks", el.dataset.id, { status: el.dataset.s }); const t = S.tasks.find(x => x.id === el.dataset.id) || (await DB.sel("bk_tasks", { eq: { id: el.dataset.id } }))[0]; if (t) { t.status = el.dataset.s; await batchHook(t, el.dataset.s); } closeSheet(); rerender(); },
   tsave: async el => {
@@ -2023,10 +2024,17 @@ function showLogin(msg, signedIn) {
   $("#lUp").onclick = () => guard(async () => { if (!f.reportValidity()) return; const [em, pw] = creds(); await AUTH.signUp(em, pw); showLogin("Check your inbox and confirm the email, then sign in here."); });
   $("#lReset").onclick = () => guard(async () => { const em = String(new FormData(f).get("email")).trim(); if (!em) { toast("Enter your email first.", true); return; } await AUTH.reset(em); toast("Password reset email sent."); });
 }
-function showSetPassword() {
+function showSetPassword(fromApp) {
   $("#app").classList.add("hidden"); const L = $("#login"); L.classList.remove("hidden");
-  L.innerHTML = `<form class="login" id="pwForm"><h1>New password</h1><label class="f">Password<input type="password" name="pw" minlength="8" required autocomplete="new-password"></label><button class="btn primary" type="submit">Save password</button></form>`;
-  $("#pwForm").onsubmit = e => { e.preventDefault(); guard(async () => { await AUTH.setPassword(new FormData(e.target).get("pw")); toast("Password saved."); await boot(); }); };
+  L.innerHTML = `<form class="login" id="pwForm"><h1>${fromApp ? "Change password" : "New password"}</h1><p class="small muted">Use it to sign in on any device, with the same email.</p>
+    <label class="f">New password<input type="password" name="pw" minlength="8" required autocomplete="new-password"></label>
+    <label class="f">Repeat it<input type="password" name="pw2" minlength="8" required autocomplete="new-password"></label>
+    <p class="small" id="pwErr" style="color:var(--red,#b8361f);min-height:1em;margin:0"></p>
+    <div class="row"><button class="btn primary" type="submit">Save password</button>${fromApp ? `<button class="btn ghost" type="button" id="pwCancel">Cancel</button>` : ""}</div></form>`;
+  if (fromApp) $("#pwCancel").onclick = () => { L.classList.add("hidden"); $("#app").classList.remove("hidden"); };
+  $("#pwForm").onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target), pw = fd.get("pw");
+    if (pw !== fd.get("pw2")) { $("#pwErr").textContent = "The two passwords don't match."; return; }
+    guard(async () => { await AUTH.setPassword(pw); toast("Password saved. Sign in with it on your phone too."); await boot(); }); };
 }
 let booted = false;
 async function boot() {
